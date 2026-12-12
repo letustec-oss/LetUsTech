@@ -66,7 +66,7 @@ li h3 i{font-style:normal;margin-right:6px}
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const MI=1609.34;
-let center=null,places=[],filter='all',markers=null,ring=null,lastFetchR=0;
+let loading=false,center=null,places=[],filter='all',markers=null,ring=null,lastFetchR=0;
 
 const map=L.map('map',{zoomControl:false}).setView([53.4084,-2.9916],12);
 L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map);
@@ -103,25 +103,31 @@ $('f').onsubmit=async e=>{
   }catch(err){status('Search failed – check your connection.')}
 };
 
-function setCenter(lat,lon,label){center={lat,lon,label};load()}
+function setCenter(lat,lon,label){center={lat,lon,label};places=[];render(true);load()}
 
 async function load(){
+  loading=true;
   const R=Math.round(rad()*MI),{lat,lon}=center;
-  status('Looking for food near '+center.label+'…');
+  const t0=Date.now(),tick=setInterval(()=>status('Searching for food near '+center.label+'… '+Math.round((Date.now()-t0)/1000)+'s'),1000);
+  status('Searching for food near '+center.label+'…');
   const A=`(around:${R},${lat},${lon})`;
   const q=`[out:json][timeout:20];(nwr["amenity"="fast_food"]${A};nwr["amenity"~"^(restaurant|cafe)$"]["takeaway"~"^(yes|only)$"]${A};);out center tags;`;
   const SERVERS=['https://overpass-api.de/api/interpreter','https://overpass.private.coffee/api/interpreter','https://maps.mail.ru/osm/tools/overpass/api/interpreter','https://overpass.kumi.systems/api/interpreter'];
-  let j=null,errs=[];
-  for(const s of SERVERS){
-    try{
-      const ctl=new AbortController(),to=setTimeout(()=>ctl.abort(),15000);
-      const r=await fetch(s+'?data='+encodeURIComponent(q),{signal:ctl.signal});
-      clearTimeout(to);
-      if(!r.ok){errs.push(r.status);continue}
-      j=await r.json();if(j&&j.elements)break;
-    }catch(e){errs.push(e.name==='AbortError'?'timeout':'net')}
-    status('Server busy, trying a backup…');
-  }
+  const errs=[],ctls=SERVERS.map(()=>new AbortController());
+  const kill=setTimeout(()=>ctls.forEach(c=>c.abort()),25000);
+  let j=null;
+  try{
+    j=await Promise.any(SERVERS.map(async(s,i)=>{
+      try{
+        const r=await fetch(s+'?data='+encodeURIComponent(q),{signal:ctls[i].signal});
+        if(!r.ok)throw r.status;
+        const d=await r.json();if(!d.elements)throw 'bad';
+        return d;
+      }catch(e){errs.push(e?.name==='AbortError'?'timeout':e?.name?'net':e);throw e}
+    }));
+    ctls.forEach(c=>c.abort());
+  }catch(e){}
+  clearTimeout(kill);clearInterval(tick);loading=false;
   try{
     if(!j)throw 0;
     lastFetchR=rad();
@@ -176,6 +182,7 @@ function render(fit){
   list.forEach((p,i)=>{p.m=L.marker([p.lat,p.lon],{icon:L.divIcon({className:'',html:`<div class="pin${p.fast?'':' tk'}"><span>${icon(p)}</span></div>`,iconSize:[34,34],iconAnchor:[17,34],popupAnchor:[0,-30]})})
     .bindPopup(`<b>${esc(p.name)}</b><br>${p.d.toFixed(2)} mi`).addTo(markers);p.m.on('click',()=>document.getElementById('p'+i)?.scrollIntoView({behavior:'smooth',block:'center'}))});
   if(fit)map.fitBounds(ring.getBounds(),{padding:[10,10]});
+  if(loading){$('list').innerHTML='';return}
   status(list.length+' place'+(list.length===1?'':'s')+' within '+rad()+' mi of '+center.label);
   const g=`https://www.google.com/maps/dir/?api=1&destination=`;
   $('list').innerHTML=list.map((p,i)=>`<li id="p${i}" data-i="${i}">
