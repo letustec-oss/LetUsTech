@@ -44,19 +44,31 @@ li h3{margin:0;font-size:17px}
 .pin.tk{background:#f0a500}
 .pin span{transform:rotate(45deg);font-size:17px;line-height:1}
 li h3 i{font-style:normal;margin-right:6px}
+.hd{display:flex;justify-content:space-between;align-items:start}
+.gear{background:#fff2;color:#fff;min-height:40px;padding:0 12px;font-size:14px}
+#set{display:none;background:#0003;border-radius:12px;padding:12px;margin-top:10px;font-size:14px}
+#set.on{display:block}#set input{width:100%;font:inherit;font-size:16px;padding:10px;border:0;border-radius:10px;margin:6px 0}
+#set a{color:var(--yel)}.src{font-size:12px;opacity:.85;margin-top:8px}
 :focus-visible{outline:3px solid var(--yel);outline-offset:2px}
 </style>
 </head>
 <body>
 <header>
-  <h1>Grub<span>Finder</span></h1>
+  <div class="hd"><h1>Grub<span>Finder</span></h1><button class="gear" id="gear">⚙️ Data</button></div>
+  <div id="set">
+    <b>Google mode</b> – shows only places that are open now (no closed shops). Paste your Google Maps API key:
+    <input id="gk" placeholder="AIza…" autocomplete="off">
+    <div class="row"><button class="go" id="gsave" style="flex:1">Save</button><button class="gear" id="gclear">Remove key</button></div>
+    <div class="src">Uses Places API (New), up to 4 requests per search – 5,000 free per month.</div>
+  </div>
+  <div class="src" id="src"></div>
   <form class="row" id="f">
     <input type="search" id="q" placeholder="Postcode or town, e.g. L1 8JQ" autocomplete="postal-code">
     <button class="go">Search</button>
   </form>
   <button class="loc" id="me">📍 Use my location</button>
   <div class="rad"><span>Radius</span><input type="range" id="r" min="0.25" max="5" step="0.25" value="2"><b id="rv">2 mi</b></div>
-  <div class="rad"><span>Updated</span><select id="yr"></select></div>
+  <div class="rad" id="yrrow"><span>Updated</span><select id="yr"></select></div>
 </header>
 <div class="chips" id="chips"></div>
 <div id="map"></div>
@@ -84,6 +96,13 @@ $('yr').innerHTML=`<option value="0">Any time</option>`+[0,1,2,3,5].map(n=>`<opt
 $('yr').value=NOW-3;
 try{const s=JSON.parse(localStorage.getItem('gf')||'{}');if(s.r)$('r').value=s.r;if(s.q)$('q').value=s.q;if(s.y!=null)$('yr').value=s.y}catch(e){}
 $('yr').onchange=()=>{save();render()};
+const GKEY='';
+let gkey=GKEY;try{gkey=localStorage.getItem('gf_key')||GKEY}catch(e){}
+function mode(){const g=!!gkey;$('src').textContent=g?'Data: Google (open places only)':'Data: OpenStreetMap';$('yrrow').style.display=g?'none':'';$('gk').value=gkey}
+mode();
+$('gear').onclick=()=>$('set').classList.toggle('on');
+$('gsave').onclick=()=>{gkey=$('gk').value.trim();try{localStorage.setItem('gf_key',gkey)}catch(e){}mode();$('set').classList.remove('on');if(center)load()};
+$('gclear').onclick=()=>{gkey=GKEY;try{localStorage.removeItem('gf_key')}catch(e){}mode();if(center)load()};
 const rad=()=>+$('r').value;
 const showR=()=>$('rv').textContent=rad()+' mi';showR();
 let t;$('r').oninput=()=>{showR();save();clearTimeout(t);t=setTimeout(()=>{if(!center)return;rad()>lastFetchR?load():render()},400)};
@@ -112,7 +131,29 @@ $('f').onsubmit=async e=>{
 
 function setCenter(lat,lon,label){center={lat,lon,label};places=[];render(true);load()}
 
+const GT={pizza_restaurant:'pizza',hamburger_restaurant:'burger',chinese_restaurant:'chinese',indian_restaurant:'indian',sandwich_shop:'sandwich',coffee_shop:'coffee',cafe:'coffee',turkish_restaurant:'kebab',middle_eastern_restaurant:'kebab',mexican_restaurant:'mexican',thai_restaurant:'chinese',japanese_restaurant:'chinese',sushi_restaurant:'chinese',asian_restaurant:'chinese',ice_cream_shop:'ice_cream',dessert_shop:'dessert',bakery:'bakery',seafood_restaurant:'fish_and_chips'};
+async function loadGoogle(){
+  loading=true;status('Searching Google near '+center.label+'…');
+  const R=Math.min(50000,Math.round(rad()*MI));
+  const groups=[['fast_food_restaurant'],['meal_takeaway'],['pizza_restaurant','hamburger_restaurant'],['chinese_restaurant','indian_restaurant']];
+  const body=t=>JSON.stringify({includedTypes:t,maxResultCount:20,rankPreference:'DISTANCE',locationRestriction:{circle:{center:{latitude:center.lat,longitude:center.lon},radius:R}}});
+  let err='';
+  const res=await Promise.all(groups.map(t=>fetch('https://places.googleapis.com/v1/places:searchNearby',{method:'POST',body:body(t),headers:{'Content-Type':'application/json','X-Goog-Api-Key':gkey,
+    'X-Goog-FieldMask':'places.id,places.displayName,places.location,places.shortFormattedAddress,places.businessStatus,places.primaryType,places.types,places.googleMapsUri'}})
+    .then(async r=>{const d=await r.json();if(!r.ok)err=d.error?.message||r.status;return d.places||[]}).catch(()=>{err='network';return[]})));
+  loading=false;lastFetchR=rad();
+  const seen=new Set();
+  places=res.flat().filter(x=>!seen.has(x.id)&&seen.add(x.id)&&x.businessStatus!=='CLOSED_PERMANENTLY').map(x=>{
+    const ty=x.types||[],y=x.location.latitude,o=x.location.longitude;
+    return{src:'g',name:x.displayName?.text||'?',lat:y,lon:o,fast:ty.includes('fast_food_restaurant'),take:ty.includes('meal_takeaway')||ty.includes('fast_food_restaurant'),
+      cuisine:GT[x.primaryType]||ty.map(t=>GT[t]).find(Boolean)||'',addr:x.shortFormattedAddress||'',hours:'',phone:'',site:'',gm:x.googleMapsUri,
+      shut:x.businessStatus==='CLOSED_TEMPORARILY',yr:NOW,d:dist(center.lat,center.lon,y,o)};
+  }).sort((a,b)=>a.d-b.d);
+  if(!places.length&&err)return status('Google error: '+err+' – check your key in ⚙️ Data.');
+  render(true);
+}
 async function load(){
+  if(gkey)return loadGoogle();
   loading=true;
   const R=Math.round(rad()*MI),{lat,lon}=center;
   const t0=Date.now(),tick=setInterval(()=>status('Searching for food near '+center.label+'… '+Math.round((Date.now()-t0)/1000)+'s'),1000);
@@ -198,14 +239,14 @@ function render(fit){
   $('list').innerHTML=list.map((p,i)=>`<li id="p${i}" data-i="${i}">
     <h3><i>${icon(p)}</i>${esc(p.name)}</h3><span class="d">${p.d<0.1?Math.round(p.d*1760)+' yd':p.d.toFixed(1)+' mi'}</span>
     <div class="m">${p.fast?'<span class="tag t">Fast food</span>':''}${p.take?'<span class="tag">Takeaway</span>':''}${esc(p.cuisine.replace(/_/g,' ').replace(/;/g,', '))}</div>
-    <div class="m yr ${p.yr>=NOW-1?'new':p.yr<NOW-3?'old':''}">${p.yr?'Last updated '+p.yr:'Update date unknown'}</div>
+    ${p.src==='g'?(p.shut?'<div class="m yr old">Temporarily closed</div>':'<div class="m yr new">Open for business (Google)</div>'):`<div class="m yr ${p.yr>=NOW-1?'new':p.yr<NOW-3?'old':''}">${p.yr?'Last updated '+p.yr:'Update date unknown'}</div>`}
     ${p.addr?`<div class="m">${esc(p.addr)}</div>`:''}
     ${p.hours?`<div class="m">🕒 ${esc(p.hours)}</div>`:''}
     <div class="acts"><a class="p" href="${g}${p.lat},${p.lon}&travelmode=walking" target="_blank" rel="noopener">Walk there · ${Math.round(p.d*20)} min</a>
     ${p.phone?`<a href="tel:${esc(p.phone.replace(/\s/g,''))}">Call</a>`:''}
     ${p.site?`<a href="${esc(p.site)}" target="_blank" rel="noopener">Website</a>`:''}
     <a href="#" data-fly="${i}">Map</a>
-    <a href="https://www.openstreetmap.org/note/new#map=19/${p.lat}/${p.lon}" target="_blank" rel="noopener">Closed?</a></div></li>`).join('')||'<li><span class="m">Nothing found – try a bigger radius or another filter.</span></li>';
+    ${p.src==='g'?`<a href="${esc(p.gm)}" target="_blank" rel="noopener">Google</a>`:`<a href="https://www.openstreetmap.org/note/new#map=19/${p.lat}/${p.lon}" target="_blank" rel="noopener">Closed?</a>`}</div></li>`).join('')||'<li><span class="m">Nothing found – try a bigger radius or another filter.</span></li>';
   $('list').querySelectorAll('[data-fly]').forEach(a=>a.onclick=e=>{e.preventDefault();const p=list[+a.dataset.fly];map.flyTo([p.lat,p.lon],17);p.m.openPopup();window.scrollTo({top:0,behavior:'smooth'})});
 }
 }
