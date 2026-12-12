@@ -38,6 +38,10 @@ li h3{margin:0;font-size:17px}
 .acts{grid-column:1/-1;display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
 .acts a{flex:1;text-align:center;text-decoration:none;font-weight:600;font-size:14px;padding:10px;border-radius:10px;background:var(--bg);color:var(--ink);border:1px solid #8884}
 .acts a.p{background:var(--red);color:#fff;border:0}
+.pin{width:34px;height:34px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:var(--red);border:2px solid #fff;box-shadow:0 2px 6px #0006;display:grid;place-items:center}
+.pin.tk{background:#f0a500}
+.pin span{transform:rotate(45deg);font-size:17px;line-height:1}
+li h3 i{font-style:normal;margin-right:6px}
 :focus-visible{outline:3px solid var(--yel);outline-offset:2px}
 </style>
 </head>
@@ -147,19 +151,35 @@ function match(p){
   return p.cuisine.includes(filter);
 }
 
+function icon(p){
+  const c=p.cuisine,n=p.name.toLowerCase(),h=(r,s)=>r.test(c)||(s&&s.test(n));
+  if(h(/chicken|wings/,/chicken|kfc|popeyes|wingstop/))return'🍗';
+  if(h(/burger/,/burger|mcdonald|five guys/))return'🍔';
+  if(h(/pizza/,/pizza|domino|papa john/))return'🍕';
+  if(h(/kebab|turkish|shawarma|doner/,/kebab|kebap/))return'🥙';
+  if(h(/chinese|asian|thai|japanese|sushi|noodle/))return'🥡';
+  if(h(/indian|curry|pakistani|bangladeshi/))return'🍛';
+  if(h(/fish_and_chips|fish/,/chip|chippy|fish/))return'🍟';
+  if(h(/sandwich|bakery/,/greggs|subway/))return'🥪';
+  if(h(/coffee|cafe/,/costa|starbucks/))return'☕';
+  if(h(/mexican|burrito|taco/))return'🌯';
+  if(h(/ice_cream|dessert|donut/))return'🍦';
+  return p.fast?'🍟':'🍽️';
+}
+
 function render(fit){
   if(!center)return;
   const list=places.filter(match);
   markers.clearLayers();ring&&map.removeLayer(ring);
   ring=L.circle([center.lat,center.lon],{radius:rad()*MI,color:'#e63b2e',weight:2,fillOpacity:.05}).addTo(map);
   L.circleMarker([center.lat,center.lon],{radius:8,color:'#fff',weight:3,fillColor:'#2a7cff',fillOpacity:1}).addTo(markers);
-  list.forEach((p,i)=>{p.m=L.circleMarker([p.lat,p.lon],{radius:7,color:'#fff',weight:2,fillColor:p.fast?'#e63b2e':'#f0a500',fillOpacity:1})
+  list.forEach((p,i)=>{p.m=L.marker([p.lat,p.lon],{icon:L.divIcon({className:'',html:`<div class="pin${p.fast?'':' tk'}"><span>${icon(p)}</span></div>`,iconSize:[34,34],iconAnchor:[17,34],popupAnchor:[0,-30]})})
     .bindPopup(`<b>${esc(p.name)}</b><br>${p.d.toFixed(2)} mi`).addTo(markers);p.m.on('click',()=>document.getElementById('p'+i)?.scrollIntoView({behavior:'smooth',block:'center'}))});
   if(fit)map.fitBounds(ring.getBounds(),{padding:[10,10]});
   status(list.length+' place'+(list.length===1?'':'s')+' within '+rad()+' mi of '+center.label);
   const g=`https://www.google.com/maps/dir/?api=1&destination=`;
   $('list').innerHTML=list.map((p,i)=>`<li id="p${i}" data-i="${i}">
-    <h3>${esc(p.name)}</h3><span class="d">${p.d<0.1?Math.round(p.d*1760)+' yd':p.d.toFixed(1)+' mi'}</span>
+    <h3><i>${icon(p)}</i>${esc(p.name)}</h3><span class="d">${p.d<0.1?Math.round(p.d*1760)+' yd':p.d.toFixed(1)+' mi'}</span>
     <div class="m">${p.fast?'<span class="tag t">Fast food</span>':''}${p.take?'<span class="tag">Takeaway</span>':''}${esc(p.cuisine.replace(/_/g,' ').replace(/;/g,', '))}</div>
     ${p.addr?`<div class="m">${esc(p.addr)}</div>`:''}
     ${p.hours?`<div class="m">🕒 ${esc(p.hours)}</div>`:''}
