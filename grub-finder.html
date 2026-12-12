@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#e63b2e">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Grub Finder</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#141414);--card:light-dark(#f6f3ee,#1f1f1f);--ink:light-dark(#171717,#f3f3f3);--mute:light-dark(#666,#aaa);--red:#e63b2e;--yel:#ffc531}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Outfit,system-ui,sans-serif;padding-bottom:env(safe-area-inset-bottom)}
+header{background:var(--red);color:#fff;padding:calc(12px + env(safe-area-inset-top)) 14px 14px;position:sticky;top:0;z-index:1000}
+h1{margin:0 0 10px;font-size:26px;font-weight:800;line-height:1}
+h1 span{color:var(--yel)}
+.row{display:flex;gap:8px}
+input[type=search]{flex:1;font:inherit;font-size:16px;padding:11px 12px;border:0;border-radius:10px;background:#fff;color:#171717}
+button{font:inherit;font-weight:600;border:0;border-radius:10px;padding:0 14px;min-height:44px;cursor:pointer}
+.go{background:var(--yel);color:#171717}
+.loc{background:#fff2;color:#fff;border:1px solid #fff6;width:100%;margin-top:8px}
+.rad{display:flex;align-items:center;gap:10px;margin-top:10px}
+.rad input{flex:1;accent-color:var(--yel)}
+.rad b{min-width:62px;text-align:right}
+.chips{display:flex;gap:6px;overflow-x:auto;padding:10px 14px;scrollbar-width:none}
+.chips button{flex:none;min-height:36px;padding:0 12px;background:var(--card);color:var(--ink);border-radius:99px;font-size:14px}
+.chips button.on{background:var(--ink);color:var(--bg)}
+#map{height:38vh;min-height:220px}
+#status{padding:10px 14px;color:var(--mute);font-size:14px}
+ul{list-style:none;margin:0;padding:0 14px 20px}
+li{background:var(--card);border-radius:14px;padding:12px 14px;margin-bottom:10px;display:grid;grid-template-columns:1fr auto;gap:2px 10px}
+li h3{margin:0;font-size:17px}
+.d{font-weight:800;color:var(--red);align-self:start}
+.m{grid-column:1/-1;color:var(--mute);font-size:14px}
+.tag{display:inline-block;font-size:12px;font-weight:600;padding:2px 8px;border-radius:99px;background:var(--yel);color:#171717;margin-right:4px}
+.tag.t{background:var(--red);color:#fff}
+.acts{grid-column:1/-1;display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
+.acts a{flex:1;text-align:center;text-decoration:none;font-weight:600;font-size:14px;padding:10px;border-radius:10px;background:var(--bg);color:var(--ink);border:1px solid #8884}
+.acts a.p{background:var(--red);color:#fff;border:0}
+:focus-visible{outline:3px solid var(--yel);outline-offset:2px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Grub<span>Finder</span></h1>
+  <form class="row" id="f">
+    <input type="search" id="q" placeholder="Postcode or town, e.g. L1 8JQ" autocomplete="postal-code">
+    <button class="go">Search</button>
+  </form>
+  <button class="loc" id="me">📍 Use my location</button>
+  <div class="rad"><span>Radius</span><input type="range" id="r" min="0.25" max="5" step="0.25" value="2"><b id="rv">2 mi</b></div>
+</header>
+<div class="chips" id="chips"></div>
+<div id="map"></div>
+<div id="status">Search a postcode or tap "Use my location".</div>
+<ul id="list"></ul>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const MI=1609.34;
+let center=null,places=[],filter='all',markers=null,ring=null,lastFetchR=0;
+
+const map=L.map('map',{zoomControl:false}).setView([53.4084,-2.9916],12);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map);
+markers=L.layerGroup().addTo(map);
+
+const CATS=[['all','All'],['fast','Fast food'],['take','Takeaway'],['chicken','Chicken'],['burger','Burgers'],['pizza','Pizza'],['kebab','Kebab'],['chinese','Chinese'],['indian','Indian'],['fish_and_chips','Chippy'],['sandwich','Sandwich'],['coffee','Coffee']];
+$('chips').innerHTML=CATS.map(([k,v])=>`<button data-k="${k}" class="${k==='all'?'on':''}">${v}</button>`).join('');
+$('chips').onclick=e=>{const b=e.target.closest('button');if(!b)return;filter=b.dataset.k;[...$('chips').children].forEach(c=>c.classList.toggle('on',c===b));render()};
+
+try{const s=JSON.parse(localStorage.getItem('gf')||'{}');if(s.r)$('r').value=s.r;if(s.q)$('q').value=s.q}catch(e){}
+const rad=()=>+$('r').value;
+const showR=()=>$('rv').textContent=rad()+' mi';showR();
+let t;$('r').oninput=()=>{showR();save();clearTimeout(t);t=setTimeout(()=>{if(!center)return;rad()>lastFetchR?load():render()},400)};
+function save(){try{localStorage.setItem('gf',JSON.stringify({r:rad(),q:$('q').value}))}catch(e){}}
+
+function dist(a,b,c,d){const R=3958.8,r=x=>x*Math.PI/180,dl=r(c-a),dn=r(d-b);const h=Math.sin(dl/2)**2+Math.cos(r(a))*Math.cos(r(c))*Math.sin(dn/2)**2;return 2*R*Math.asin(Math.sqrt(h))}
+const status=m=>$('status').textContent=m;
+
+$('me').onclick=()=>{
+  if(!navigator.geolocation)return status('Location not supported on this device.');
+  status('Getting your location…');
+  navigator.geolocation.getCurrentPosition(p=>setCenter(p.coords.latitude,p.coords.longitude,'your location'),
+    e=>status('Could not get location ('+e.message+'). Try a postcode instead.'),{enableHighAccuracy:true,timeout:10000});
+};
+$('f').onsubmit=async e=>{
+  e.preventDefault();const q=$('q').value.trim();if(!q)return;save();status('Finding '+q+'…');
+  try{
+    const pc=q.replace(/\s+/g,'');
+    let r=await fetch('https://api.postcodes.io/postcodes/'+encodeURIComponent(pc));
+    if(r.ok){const j=await r.json();return setCenter(j.result.latitude,j.result.longitude,j.result.postcode)}
+    r=await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=gb&q='+encodeURIComponent(q));
+    const j=await r.json();if(!j.length)return status('Couldn\'t find "'+q+'".');
+    setCenter(+j[0].lat,+j[0].lon,j[0].display_name.split(',').slice(0,2).join(','));
+  }catch(err){status('Search failed – check your connection.')}
+};
+
+function setCenter(lat,lon,label){center={lat,lon,label};load()}
+
+async function load(){
+  const R=Math.round(rad()*MI),{lat,lon}=center;
+  status('Looking for food near '+center.label+'…');
+  const q=`[out:json][timeout:25];(nwr["amenity"="fast_food"](around:${R},${lat},${lon});nwr["takeaway"~"^(yes|only)$"](around:${R},${lat},${lon});nwr["cuisine"~"fish_and_chips|kebab|chinese|indian|pizza"]["amenity"~"restaurant|cafe"](around:${R},${lat},${lon}););out center tags;`;
+  try{
+    const r=await fetch('https://overpass-api.de/api/interpreter',{method:'POST',body:'data='+encodeURIComponent(q),headers:{'Content-Type':'application/x-www-form-urlencoded'}});
+    if(!r.ok)throw 0;
+    const j=await r.json();lastFetchR=rad();
+    const seen=new Set();
+    places=j.elements.map(e=>{
+      const y=e.lat??e.center?.lat,x=e.lon??e.center?.lon,g=e.tags||{};
+      if(y==null||!g.name)return null;
+      const k=g.name+'|'+y.toFixed(4);if(seen.has(k))return null;seen.add(k);
+      const a=[g['addr:housenumber'],g['addr:street'],g['addr:postcode']].filter(Boolean).join(' ');
+      return{name:g.name,lat:y,lon:x,fast:g.amenity==='fast_food',take:/yes|only/.test(g.takeaway||'')||g.amenity==='fast_food',
+        cuisine:(g.cuisine||'').toLowerCase(),addr:a,hours:g.opening_hours||'',phone:g.phone||g['contact:phone']||'',
+        site:g.website||g['contact:website']||'',d:dist(lat,lon,y,x)};
+    }).filter(Boolean).sort((a,b)=>a.d-b.d);
+    render(true);
+  }catch(e){status('Map data server is busy – try again in a moment.')}
+}
+
+function match(p){
+  if(p.d>rad())return false;
+  if(filter==='all')return true;
+  if(filter==='fast')return p.fast;
+  if(filter==='take')return p.take;
+  const n=p.name.toLowerCase();
+  if(filter==='chicken')return /chicken/.test(p.cuisine)||/chicken|kfc|popeyes|wingstop/.test(n);
+  if(filter==='burger')return /burger/.test(p.cuisine)||/burger|mcdonald|five guys/.test(n);
+  if(filter==='coffee')return /coffee/.test(p.cuisine)||/greggs|costa|starbucks/.test(n);
+  return p.cuisine.includes(filter);
+}
+
+function render(fit){
+  if(!center)return;
+  const list=places.filter(match);
+  markers.clearLayers();ring&&map.removeLayer(ring);
+  ring=L.circle([center.lat,center.lon],{radius:rad()*MI,color:'#e63b2e',weight:2,fillOpacity:.05}).addTo(map);
+  L.circleMarker([center.lat,center.lon],{radius:8,color:'#fff',weight:3,fillColor:'#2a7cff',fillOpacity:1}).addTo(markers);
+  list.forEach((p,i)=>{p.m=L.circleMarker([p.lat,p.lon],{radius:7,color:'#fff',weight:2,fillColor:p.fast?'#e63b2e':'#f0a500',fillOpacity:1})
+    .bindPopup(`<b>${esc(p.name)}</b><br>${p.d.toFixed(2)} mi`).addTo(markers);p.m.on('click',()=>document.getElementById('p'+i)?.scrollIntoView({behavior:'smooth',block:'center'}))});
+  if(fit)map.fitBounds(ring.getBounds(),{padding:[10,10]});
+  status(list.length+' place'+(list.length===1?'':'s')+' within '+rad()+' mi of '+center.label);
+  const g=`https://www.google.com/maps/dir/?api=1&destination=`;
+  $('list').innerHTML=list.map((p,i)=>`<li id="p${i}" data-i="${i}">
+    <h3>${esc(p.name)}</h3><span class="d">${p.d<0.1?Math.round(p.d*1760)+' yd':p.d.toFixed(1)+' mi'}</span>
+    <div class="m">${p.fast?'<span class="tag t">Fast food</span>':''}${p.take?'<span class="tag">Takeaway</span>':''}${esc(p.cuisine.replace(/_/g,' ').replace(/;/g,', '))}</div>
+    ${p.addr?`<div class="m">${esc(p.addr)}</div>`:''}
+    ${p.hours?`<div class="m">🕒 ${esc(p.hours)}</div>`:''}
+    <div class="acts"><a class="p" href="${g}${p.lat},${p.lon}&travelmode=walking" target="_blank" rel="noopener">Walk there · ${Math.round(p.d*20)} min</a>
+    ${p.phone?`<a href="tel:${esc(p.phone.replace(/\s/g,''))}">Call</a>`:''}
+    ${p.site?`<a href="${esc(p.site)}" target="_blank" rel="noopener">Website</a>`:''}
+    <a href="#" data-fly="${i}">Map</a></div></li>`).join('')||'<li><span class="m">Nothing found – try a bigger radius or another filter.</span></li>';
+  $('list').querySelectorAll('[data-fly]').forEach(a=>a.onclick=e=>{e.preventDefault();const p=list[+a.dataset.fly];map.flyTo([p.lat,p.lon],17);p.m.openPopup();window.scrollTo({top:0,behavior:'smooth'})});
+}
+}
+</script>
+</body>
+</html>
