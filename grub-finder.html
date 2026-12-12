@@ -104,11 +104,23 @@ function setCenter(lat,lon,label){center={lat,lon,label};load()}
 async function load(){
   const R=Math.round(rad()*MI),{lat,lon}=center;
   status('Looking for food near '+center.label+'…');
-  const q=`[out:json][timeout:25];(nwr["amenity"="fast_food"](around:${R},${lat},${lon});nwr["takeaway"~"^(yes|only)$"](around:${R},${lat},${lon});nwr["cuisine"~"fish_and_chips|kebab|chinese|indian|pizza"]["amenity"~"restaurant|cafe"](around:${R},${lat},${lon}););out center tags;`;
+  const A=`(around:${R},${lat},${lon})`;
+  const q=`[out:json][timeout:20];(nwr["amenity"="fast_food"]${A};nwr["amenity"~"^(restaurant|cafe)$"]["takeaway"~"^(yes|only)$"]${A};);out center tags;`;
+  const SERVERS=['https://overpass-api.de/api/interpreter','https://overpass.private.coffee/api/interpreter','https://maps.mail.ru/osm/tools/overpass/api/interpreter','https://overpass.kumi.systems/api/interpreter'];
+  let j=null,errs=[];
+  for(const s of SERVERS){
+    try{
+      const ctl=new AbortController(),to=setTimeout(()=>ctl.abort(),15000);
+      const r=await fetch(s+'?data='+encodeURIComponent(q),{signal:ctl.signal});
+      clearTimeout(to);
+      if(!r.ok){errs.push(r.status);continue}
+      j=await r.json();if(j&&j.elements)break;
+    }catch(e){errs.push(e.name==='AbortError'?'timeout':'net')}
+    status('Server busy, trying a backup…');
+  }
   try{
-    const r=await fetch('https://overpass-api.de/api/interpreter',{method:'POST',body:'data='+encodeURIComponent(q),headers:{'Content-Type':'application/x-www-form-urlencoded'}});
-    if(!r.ok)throw 0;
-    const j=await r.json();lastFetchR=rad();
+    if(!j)throw 0;
+    lastFetchR=rad();
     const seen=new Set();
     places=j.elements.map(e=>{
       const y=e.lat??e.center?.lat,x=e.lon??e.center?.lon,g=e.tags||{};
@@ -120,7 +132,7 @@ async function load(){
         site:g.website||g['contact:website']||'',d:dist(lat,lon,y,x)};
     }).filter(Boolean).sort((a,b)=>a.d-b.d);
     render(true);
-  }catch(e){status('Map data server is busy – try again in a moment.')}
+  }catch(e){status('All map data servers are busy ('+errs.join(', ')+') – try again in a moment.')}
 }
 
 function match(p){
