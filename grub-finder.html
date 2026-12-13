@@ -249,7 +249,7 @@ $('apply').onclick=()=>ov.classList.remove('on');
 $('reset').onclick=()=>{minR=0;maxP=0;drawG();render()};
 ov.onclick=e=>{if(e.target===ov)ov.classList.remove('on')};
 $('yr').onchange=()=>{save();render()};
-$('gsave').onclick=()=>{gkey=$('gk').value.trim();try{localStorage.setItem('gf_key',gkey)}catch(e){}mode();ov.classList.remove('on');if(center)load()};
+$('gsave').onclick=()=>{gkey=$('gk').value.trim()||GKEY;try{localStorage.setItem('gf_key',gkey)}catch(e){}mode();ov.classList.remove('on');if(center)load()};
 $('gclear').onclick=()=>{gkey=GKEY;try{localStorage.removeItem('gf_key')}catch(e){}mode();if(center)load()};
 
 function dist(a,b,c,d){const R=3958.8,r=x=>x*Math.PI/180,dl=r(c-a),dn=r(d-b);const h=Math.sin(dl/2)**2+Math.cos(r(a))*Math.cos(r(c))*Math.sin(dn/2)**2;return 2*R*Math.asin(Math.sqrt(h))}
