@@ -28,6 +28,7 @@ svg{display:block}
 .brand{font-weight:800;font-size:21px;letter-spacing:-.02em;flex:1}
 .brand span{color:var(--yel)}
 .ib{width:44px;height:44px;display:grid;place-items:center;border-radius:12px;color:#fff;background:#ffffff1f}
+.ib{position:relative}.dot{position:absolute;top:6px;right:6px;min-width:18px;height:18px;border-radius:9px;background:var(--yel);color:#18181b;font-size:11px;font-weight:800;display:none;place-items:center;padding:0 4px}.dot.on{display:grid}
 .ib:active{background:#ffffff38}
 
 /* hero search */
@@ -133,7 +134,7 @@ footer a{color:inherit}
 <header class="bar">
   <svg class="logo" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="16" fill="#fff"/><path d="M32 12c-8.3 0-15 6.5-15 14.6C17 37.5 32 52 32 52s15-14.5 15-25.4C47 18.5 40.3 12 32 12z" fill="#e8412c"/><circle cx="32" cy="27" r="6" fill="#ffc23d"/></svg>
   <div class="brand">Grub<span>Finder</span></div>
-  <button class="ib" id="gear" aria-label="Settings"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg></button>
+  <button class="ib" id="gear" aria-label="Filters and settings"><span class="dot" id="dot"></span><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg></button>
 </header>
 
 <section class="hero">
@@ -152,12 +153,6 @@ footer a{color:inherit}
     <button class="me" id="me"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>Use my location</button>
     <div class="lbl">Distance <b id="rv">2 miles</b></div>
     <div class="seg" id="seg"></div>
-    <div id="gfilt">
-      <div class="lbl">Rating <b id="rtv">Any</b></div>
-      <div class="seg s4" id="rseg"></div>
-      <div class="lbl">Price per person <b id="pv">Any</b></div>
-      <div class="seg s4" id="pseg"></div>
-    </div>
   </div>
   <nav class="chips" id="chips" aria-label="Food type"></nav>
   <div class="mapwrap">
@@ -176,7 +171,14 @@ footer a{color:inherit}
 <div class="ov" id="ov">
   <div class="sheet" role="dialog" aria-label="Settings">
     <div class="grab"></div>
-    <h2>Settings</h2>
+    <h2>Filters &amp; settings</h2>
+    <div id="gfilt">
+      <div class="lbl">Rating <b id="rtv">Any</b></div>
+      <div class="seg s4" id="rseg"></div>
+      <div class="lbl">Price per person <b id="pv">Any</b></div>
+      <div class="seg s4" id="pseg"></div>
+      <div class="row"><button id="reset">Clear filters</button><button class="go" id="apply">Show results</button></div>
+    </div>
     <h3>Hide old listings</h3>
     <p>OpenStreetMap only. Hides places nobody has checked since the year you pick.</p>
     <select id="yr"></select>
@@ -212,6 +214,7 @@ function drawG(){
   $('rseg').innerHTML=RATS.map(([v,l])=>`<button data-v="${v}" class="${v===minR?'on':''}">${l}</button>`).join('');
   $('pseg').innerHTML=PRS.map(([v,l])=>`<button data-v="${v}" class="${v===maxP?'on':''}">${l}</button>`).join('');
   $('rtv').textContent=minR?minR+' stars and up':'Any';
+  const n=(minR?1:0)+(maxP?1:0);$('dot').textContent=n;$('dot').classList.toggle('on',n>0);
   $('pv').textContent=maxP?['','Cheap (£)','Up to ££','Up to £££'][maxP]:'Any';
 }
 const CATS=[['all','🍽️','All'],['fast','🍟','Fast food'],['take','🛍️','Takeaway'],['chicken','🍗','Chicken'],['burger','🍔','Burgers'],['pizza','🍕','Pizza'],['kebab','🥙','Kebab'],['chinese','🥢','Chinese'],['indian','🍛','Indian'],['fish_and_chips','🐟','Chippy'],['sandwich','🥪','Sandwich'],['coffee','☕','Coffee']];
@@ -237,11 +240,13 @@ $('sort').onclick=e=>{const b=e.target.closest('button');if(!b)return;sortBy=b.d
 $('seg').onclick=e=>{const b=e.target.closest('button');if(!b)return;radius=+b.dataset.r;drawSeg();save();if(center)(radius>lastFetchR||loading?load():render(true))};
 
 /* settings */
-function mode(){const g=!!(gkey||PROXY);$('src').textContent=g?'Google data':'OpenStreetMap';$('gfilt').style.display=$('sort').style.display=g?'':'none';$('gk').value=gkey}
+function mode(){const g=!!(gkey||PROXY);$('src').textContent=g?'Google data':'OpenStreetMap';$('gfilt').style.display=$('sort').style.display=g?'':'none';$('dot').style.visibility=g?'':'hidden';$('gk').value=gkey===GKEY?'':gkey;$('gk').placeholder=GKEY&&gkey===GKEY?'Built-in key in use':'AIza…'}
 mode();
 const ov=$('ov');
 $('gear').onclick=()=>ov.classList.add('on');
 $('close').onclick=()=>ov.classList.remove('on');
+$('apply').onclick=()=>ov.classList.remove('on');
+$('reset').onclick=()=>{minR=0;maxP=0;drawG();render()};
 ov.onclick=e=>{if(e.target===ov)ov.classList.remove('on')};
 $('yr').onchange=()=>{save();render()};
 $('gsave').onclick=()=>{gkey=$('gk').value.trim();try{localStorage.setItem('gf_key',gkey)}catch(e){}mode();ov.classList.remove('on');if(center)load()};
